@@ -8,8 +8,10 @@
 # token for a short-lived key of the nuget.org account named by the repository variable NUGET_USER, whose trusted
 # publishing policy names this repository and release.yml.
 #
-# A WebKit build takes hours on a hosted runner. Its compiler cache is saved whether or not the build finishes, so a
-# run that times out leaves the next one less to compile.
+# A WebKit build takes about an hour and a half on a hosted runner. A run keeps the runtimes it built for seven days:
+# give its id as "runtimes" and a later run packs those instead of building them again, so that what a run without
+# "publish" built and checked is what the next one publishes. The compiler cache is saved whether or not a build
+# finishes, so a run that times out leaves the next one less to compile.
 name: Release
 
 on:
@@ -27,6 +29,10 @@ on:
         description: Publish to nuget.org (otherwise only build, pack and check)
         type: boolean
         default: false
+      runtimes:
+        description: Id of an earlier run of this workflow whose runtimes are packed instead of building them again
+        type: string
+        default: ''
 
 env:
   DOTNET_NOLOGO: 1
@@ -35,6 +41,7 @@ env:
 jobs:
   runtime:
     name: WPE WebKit ${{ matrix.rid }}
+    if: inputs.runtimes == ''
     strategy:
       fail-fast: false
       matrix:
@@ -116,8 +123,13 @@ jobs:
   pack:
     name: Pack
     needs: runtime
+    # Runs after the build, or without it on the runtimes of the run named.
+    if: ${{ !cancelled() && (needs.runtime.result == 'success' || (needs.runtime.result == 'skipped' && inputs.runtimes != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
 
@@ -125,6 +137,8 @@ jobs:
         with:
           pattern: linux-*
           path: wpe/out
+          run-id: ${{ inputs.runtimes || github.run_id }}
+          github-token: ${{ github.token }}
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -162,7 +176,7 @@ jobs:
   publish:
     name: Publish to nuget.org
     needs: pack
-    if: inputs.publish
+    if: ${{ !cancelled() && needs.pack.result == 'success' && inputs.publish }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
