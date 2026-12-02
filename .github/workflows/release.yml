@@ -1,13 +1,15 @@
-# Builds the WPE WebKit runtime on each architecture (wpe/build.sh), packs Fuju.WebView.WPE with both, and publishes it
-# to nuget.org when asked.
+# Builds the WPE WebKit runtime on each architecture (wpe/build.sh), packs Fuju.WebView.WPE with both, and publishes
+# it to nuget.org when asked.
 #
 # Started by hand (Actions > Release > Run workflow). The version is the repository's VersionPrefix
 # (Directory.Build.props) with a suffix: the suffix given ("preview.1"), none with "release", or "dev" with neither.
-# Nothing is published unless "publish" is ticked: the run stops after the package is made and checked, and keeps it as
-# the run's "package" artifact. Publishing needs the repository secret NUGET_API_KEY.
+# Nothing is published unless "publish" is ticked: the run stops after the package is made and checked, and keeps it
+# as the run's "package" artifact. Publishing uses nuget.org's trusted publishing: the job exchanges GitHub's OIDC
+# token for a short-lived key of the nuget.org account named by the repository variable NUGET_USER, whose trusted
+# publishing policy names this repository and release.yml.
 #
-# A WebKit build takes hours on a hosted runner. Its compiler cache is saved whether or not the build finishes, so a run
-# that times out leaves the next one less to compile.
+# A WebKit build takes hours on a hosted runner. Its compiler cache is saved whether or not the build finishes, so a
+# run that times out leaves the next one less to compile.
 name: Release
 
 on:
@@ -157,8 +159,32 @@ jobs:
           path: artifacts/package/release/*.nupkg
           if-no-files-found: error
 
-      - name: Publish to nuget.org
-        if: inputs.publish
+  publish:
+    name: Publish to nuget.org
+    needs: pack
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: packages
+
+      - name: Check the nuget.org account is named
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: dotnet nuget push artifacts/package/release/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+          NUGET_USER: ${{ vars.NUGET_USER }}
+        run: '[ -n "$NUGET_USER" ] || { echo "::error::The repository variable NUGET_USER (the nuget.org profile name) is not set"; exit 1; }'
+
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
