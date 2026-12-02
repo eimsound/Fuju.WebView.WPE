@@ -258,10 +258,11 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
+      # A package of about 140 MB can take longer to upload than the push's default of five minutes.
       - name: Push
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --timeout 1800
 
   commit:
     name: Commit the pin
