@@ -19,12 +19,12 @@ Where a component offers a choice of licences, it is used under the one named af
 
 
 ====================================================================================================
-WPE WebKit 2.54.3
+WPE WebKit 2.54.4
 ====================================================================================================
 
 Licence: LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-2-Clause (the LGPL parts used under LGPL-2.1)
-Source: https://wpewebkit.org/releases/wpewebkit-2.54.3.tar.xz
-        SHA-256 787afd32ae23eac061621465390f44a462e874a9ebaba0b65521d7237fa8a5e4
+Source: https://wpewebkit.org/releases/wpewebkit-2.54.4.tar.xz
+        SHA-256 1c26f099933666c14a87424907a67b0cb08263e8ea7c7065af644817c05051f7
 
 Built from that release with wpe/patches/0001-relocatable-runtime.patch applied, by wpe/build.sh with the options it
 lists. The package carries the patch, the scripts and the pinned version in source/; together with the release above
