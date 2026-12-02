@@ -10,11 +10,13 @@
   </PropertyGroup>
 
   <!--
-    The package's version: VersionPrefix-VersionSuffix, "dev" for local packs; set VersionSuffix for a preview
-    (-p:VersionSuffix=preview.1) or FujuRelease=true for a release.
+    The package's version is the WPE WebKit release it carries (WPE_VERSION in wpe/versions.env), with a fourth part
+    FujuRevision when the same release is published again (2.54.4.1), and "-dev" unless FujuRelease=true.
   -->
   <PropertyGroup>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <FujuWpeVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)wpe/versions.env')), '(?m)(?&lt;=^WPE_VERSION=)[0-9.]+').Value)</FujuWpeVersion>
+    <VersionPrefix>$(FujuWpeVersion)</VersionPrefix>
+    <VersionPrefix Condition="'$(FujuRevision)' != ''">$(FujuWpeVersion).$(FujuRevision)</VersionPrefix>
     <VersionSuffix Condition="'$(VersionSuffix)' == '' and '$(FujuRelease)' != 'true'">dev</VersionSuffix>
   </PropertyGroup>
 
