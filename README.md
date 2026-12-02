@@ -6,7 +6,7 @@ runtimes do not package. An application that references this package carries its
 executable, and Fuju.WebView loads it from there before looking for a system installation, under Wayland and X11.
 
 ```xml
-<PackageReference Include="Fuju.WebView.WPE" Version="0.1.0" />
+<PackageReference Include="Fuju.WebView.WPE" Version="2.54.4" />
 ```
 
 The package holds files only: the engine built from wpewebkit.org's release with one patch (it finds its helper
@@ -21,11 +21,24 @@ lists, which every GNOME or KDE desktop installs.
 
 `wpe/` builds the runtime on Ubuntu 24.04 for the machine's architecture, into `wpe/out/<rid>/`; `wpe/README.md` says
 what it needs. `dotnet pack src/Fuju.WebView.WPE` then packs every runtime `wpe/out/` has, to
-`artifacts/package/release/`. The version is `0.1.0-dev`; `-p:VersionSuffix=preview.1` makes a preview and
-`-p:FujuRelease=true` a release.
+`artifacts/package/release/`.
 
-The Release workflow (Actions > Release > Run workflow) builds both runtimes on GitHub's runners and packs them; it
-publishes to nuget.org only when asked to.
+The package's version is the WPE WebKit release it carries: `2.54.4` carries WPE WebKit 2.54.4, and `2.54.4.1` the same
+release published again after a change to the patch, the build or the package. A local pack is `-dev`
+(`2.54.4-dev`).
+
+## Releases
+
+The Release workflow follows wpewebkit.org by itself. Once a week it checks whether the stable series
+`wpe/versions.env` names (`WPE_SERIES`, 2.54) has a newer release; when it has, it builds both runtimes on GitHub's
+runners, packs and checks the package, publishes it to nuget.org and commits the new pin. A failure at any step
+publishes and commits nothing. A newer stable series is not followed, because it may change the WPEPlatform API
+Fuju.WebView uses: the weekly run fails with a message naming it until `WPE_SERIES` is moved, by hand, after
+Fuju.WebView has been checked with it.
+
+Started by hand (Actions > Release > Run workflow), it does the same (`update`), publishes the pinned release again
+under the next fourth part (`republish`), or builds and packs without publishing (`dry-run`); `runtimes`, the id of
+an earlier run, packs the runtimes that run built instead of building them again.
 
 ## Licence
 

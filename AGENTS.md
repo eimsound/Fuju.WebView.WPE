@@ -6,8 +6,12 @@ Fuju itself, its rules in full and its documentation are in [eimsound/Fuju](http
 `AGENTS.md` governs where this file says nothing. These are the owner's rules for anyone, agent or person, who changes
 this repository. Where a rule answers a question, act on it instead of asking.
 
-- **The full WebKit build runs only in the Release workflow**, started by hand. A push checks the scripts, that the
-  patch applies to the pinned release, and that the project builds; nothing on a push builds WebKit.
+- **Releases follow upstream by themselves.** The Release workflow checks wpewebkit.org every week and, when the
+  series in `wpe/versions.env` has a newer release, builds, publishes and commits the new pin; nobody bumps the
+  version by hand. A person moves `WPE_SERIES` to a new stable series after checking Fuju.WebView with it, and runs
+  Release with `republish` after changing the patch, the build options or the packaging.
+- **The full WebKit build runs only in the Release workflow.** A push checks the scripts, the notices against the
+  pin, that the patch applies to the pinned release, and that the project builds; nothing on a push builds WebKit.
 - **`wpe/out/` is build output** and is never committed.
 - **The package states what it carries.** When `wpe/versions.env`, the patch, the build options or the bundled
   libraries change, `THIRD-PARTY-NOTICES` changes with them: every component the package carries, its licence, its
@@ -97,5 +101,6 @@ it.
 
 - `wpe/README.md`: what the build needs, the patch, how the runtime is packaged; `wpe/out/<rid>/manifest.txt` after a
   build: what it bundles and what it expects of the system.
-- `.github/workflows/`: `check.yml` on every push, `release.yml` for the WebKit build, the package and publishing.
+- `.github/workflows/`: `check.yml` on every push, `release.yml` weekly and by hand: the
+  upstream check, the WebKit build, the package and publishing.
 - In [eimsound/Fuju](https://github.com/eimsound/Fuju): `AGENTS.md`, `docs/contributing.md`.

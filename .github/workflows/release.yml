@@ -1,49 +1,135 @@
-# Builds the WPE WebKit runtime on each architecture (wpe/build.sh), packs Fuju.WebView.WPE with both, and publishes
-# it to nuget.org when asked.
+# Keeps Fuju.WebView.WPE on the newest WPE WebKit release of the series wpe/versions.env names (WPE_SERIES), and
+# publishes it to nuget.org.
 #
-# Started by hand (Actions > Release > Run workflow). The version is the repository's VersionPrefix
-# (Directory.Build.props) with a suffix: the suffix given ("preview.1"), none with "release", or "dev" with neither.
-# Nothing is published unless "publish" is ticked: the run stops after the package is made and checked, and keeps it
-# as the run's "package" artifact. Publishing uses nuget.org's trusted publishing: the job exchanges GitHub's OIDC
-# token for a short-lived key of the nuget.org account named by the repository variable NUGET_USER, whose trusted
-# publishing policy names this repository and release.yml.
+# Once a week the run asks wpewebkit.org (wpe/upstream.sh) whether that series has a newer release than the pinned
+# one, and ends there when it has not. When it has, the run pins it, builds the runtime on each architecture
+# (wpe/build.sh, which applies the patches), packs and checks the package, publishes it, and commits the new pin to
+# the branch; a step that fails stops everything after it, so nothing is published or committed. A newer stable
+# series is never followed, since it may change the WPEPlatform API Fuju.WebView uses: the run reports it as a
+# failed job until a person checks Fuju.WebView with it and moves WPE_SERIES.
 #
-# A WebKit build takes about an hour and a half on a hosted runner. A run keeps the runtimes it built for seven days:
-# give its id as "runtimes" and a later run packs those instead of building them again, so that what a run without
-# "publish" built and checked is what the next one publishes. The compiler cache is saved whether or not a build
-# finishes, so a run that times out leaves the next one less to compile.
+# The package's version is the WPE WebKit release it carries (2.54.4), with a fourth part when that release is
+# published again (2.54.4.1): the first version of that form nuget.org does not have yet.
+#
+# Started by hand (Actions > Release > Run workflow), "action" chooses:
+#   update     what the weekly run does
+#   republish  build, pack and publish even when there is no newer release: after a change to the patches, the build
+#              or the package, as the next fourth part
+#   dry-run    build, pack and check what "republish" would publish, publish nothing, commit nothing; the package is
+#              kept as the run's "package" artifact
+# A run keeps the runtimes it built for seven days: give its id as "runtimes" and a later run packs those instead of
+# building them again (about an hour and a half), so that what a dry run built and checked is what is published.
+#
+# Publishing uses nuget.org's trusted publishing: the job exchanges GitHub's OIDC token for a short-lived key of the
+# nuget.org account named by the repository variable NUGET_USER, whose trusted publishing policy names this
+# repository and release.yml.
 name: Release
 
 on:
+  schedule:
+    - cron: '23 5 * * 1'   # Mondays, 05:23 UTC
   workflow_dispatch:
     inputs:
-      suffix:
-        description: Version suffix for a preview, such as preview.1 (empty for a release or a dev build)
-        type: string
-        default: ''
-      release:
-        description: A release, without a suffix (FujuRelease=true)
-        type: boolean
-        default: false
-      publish:
-        description: Publish to nuget.org (otherwise only build, pack and check)
-        type: boolean
-        default: false
+      action:
+        description: update (publish a newer release of the series), republish (publish again), or dry-run
+        type: choice
+        options: [update, republish, dry-run]
+        default: update
       runtimes:
         description: Id of an earlier run of this workflow whose runtimes are packed instead of building them again
         type: string
         default: ''
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   DOTNET_NOLOGO: 1
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
 jobs:
+  upstream:
+    name: Upstream
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      changed: ${{ steps.plan.outputs.changed }}
+      version: ${{ steps.check.outputs.latest }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+      newer_series: ${{ steps.check.outputs.newer_series }}
+      revision: ${{ steps.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # GitHub disables the schedule of a public repository after 60 days without activity; enabling the workflow
+      # again counts as activity.
+      - name: Keep the schedule enabled
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/enable"
+
+      - name: Check wpewebkit.org
+        id: check
+        run: sh wpe/upstream.sh check | tee -a "$GITHUB_OUTPUT"
+
+      - name: Plan
+        id: plan
+        env:
+          ACTION: ${{ inputs.action || 'update' }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          SHA256: ${{ steps.check.outputs.sha256 }}
+        run: |
+          . wpe/versions.env
+          if [ "$LATEST" != "$WPE_VERSION" ]; then changed=true
+          elif [ "$SHA256" != "$WPE_SHA256" ]; then echo "::error::wpewebkit.org's SHA-256 of $WPE_VERSION is not the pinned one"; exit 1
+          else changed=false
+          fi
+          if [ "$changed" = false ] && [ "$ACTION" = update ]; then
+            echo "WPE WebKit $WPE_VERSION is the newest release of $WPE_SERIES: nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The first of LATEST, LATEST.1, LATEST.2… that nuget.org does not have.
+          status=$(curl -sSL -o index.json -w '%{http_code}' https://api.nuget.org/v3-flatcontainer/fuju.webview.wpe/index.json)
+          case "$status" in
+            200) published=$(jq -r '.versions[]' index.json) ;;
+            404) published= ;;
+            *) echo "::error::nuget.org answered $status for the package's versions"; exit 1 ;;
+          esac
+          revision=
+          if echo "$published" | grep -qxF "$LATEST"; then
+            last=$(echo "$published" | awk -F. -v v="$LATEST." 'index($0, v) == 1 && NF == 4 {print $4}' | sort -n | tail -n 1)
+            revision=$(( ${last:-0} + 1 ))
+          fi
+          package="$LATEST${revision:+.$revision}"
+          echo "WPE WebKit $LATEST, package $package ($ACTION)." >> "$GITHUB_STEP_SUMMARY"
+          { echo "go=true"; echo "changed=$changed"; echo "revision=$revision"; } >> "$GITHUB_OUTPUT"
+
+  newer-series:
+    name: Newer stable series
+    needs: upstream
+    if: needs.upstream.outputs.newer_series != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          NEWER: ${{ needs.upstream.outputs.newer_series }}
+        run: |
+          echo "::error::WPE WebKit $NEWER is a newer stable series than WPE_SERIES in wpe/versions.env. Check Fuju.WebView with it, then set WPE_SERIES and run Release."
+          exit 1
+
   runtime:
     name: WPE WebKit ${{ matrix.rid }}
-    if: inputs.runtimes == ''
+    needs: upstream
+    if: needs.upstream.outputs.go == 'true' && inputs.runtimes == ''
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - rid: linux-x64
@@ -52,25 +138,18 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
-    env:
-      CCACHE_MAXSIZE: 4G
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
 
-      # The download and the build tree (wpe/build.sh's WPE_WORK), and the compiler cache, outside the checkout.
-      - name: Choose the work directories
-        run: |
-          echo "WPE_WORK=$RUNNER_TEMP/wpe-work" >> "$GITHUB_ENV"
-          echo "CCACHE_DIR=$RUNNER_TEMP/wpe-ccache" >> "$GITHUB_ENV"
+      - name: Pin the release
+        run: sh wpe/upstream.sh pin "${{ needs.upstream.outputs.version }}" "${{ needs.upstream.outputs.sha256 }}"
 
       # What wpe/build.sh needs (wpe/README.md): the toolchain, and the -dev packages of the libraries WebKit links.
       - name: Install the build dependencies
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ccache gperf ruby unifdef python3 perl curl ca-certificates xz-utils \
+            build-essential cmake ninja-build gperf ruby unifdef python3 perl curl ca-certificates xz-utils \
             pkg-config patchelf file \
             libglib2.0-dev libsoup-3.0-dev libicu-dev libxml2-dev libxslt1-dev libsqlite3-dev libjpeg-dev libpng-dev \
             libwebp-dev libharfbuzz-dev libfreetype-dev libfontconfig-dev libepoxy-dev libgbm-dev libdrm-dev \
@@ -79,39 +158,15 @@ jobs:
             libsystemd-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
             libexpat1-dev bubblewrap xdg-dbus-proxy
 
-      - name: Restore the release download and the compiler cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ env.WPE_WORK }}/*.tar.xz
-            ${{ env.CCACHE_DIR }}
-          key: wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-${{ github.run_id }}
-          restore-keys: |
-            wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-
-            wpe-${{ matrix.rid }}-
-
       # About 2 GB of memory per compile job at its peak: as many jobs as processors, as far as memory allows.
-      # Ends early enough for the compiler cache to be saved within the job's six hours.
       - name: Build
-        timeout-minutes: 320
         run: |
           memory=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
           jobs=$(( memory / 3 )); [ "$jobs" -ge 1 ] || jobs=1
           [ "$jobs" -le "$(nproc)" ] || jobs=$(nproc)
           echo "$(nproc) processors, $memory GB, $jobs jobs"
-          ccache --zero-stats
-          WPE_JOBS=$jobs sh wpe/build.sh
-          ccache --show-stats
+          WPE_WORK="$RUNNER_TEMP/wpe-work" WPE_JOBS=$jobs sh wpe/build.sh
           cat "wpe/out/${{ matrix.rid }}/manifest.txt" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Save the release download and the compiler cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ env.WPE_WORK }}/*.tar.xz
-            ${{ env.CCACHE_DIR }}
-          key: wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -122,9 +177,9 @@ jobs:
 
   pack:
     name: Pack
-    needs: runtime
+    needs: [upstream, runtime]
     # Runs after the build, or without it on the runtimes of the run named.
-    if: ${{ !cancelled() && (needs.runtime.result == 'success' || (needs.runtime.result == 'skipped' && inputs.runtimes != '')) }}
+    if: ${{ !cancelled() && needs.upstream.outputs.go == 'true' && (needs.runtime.result == 'success' || (needs.runtime.result == 'skipped' && inputs.runtimes != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -133,6 +188,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pin the release
+        run: sh wpe/upstream.sh pin "${{ needs.upstream.outputs.version }}" "${{ needs.upstream.outputs.sha256 }}"
+
       - uses: actions/download-artifact@v4
         with:
           pattern: linux-*
@@ -140,21 +198,23 @@ jobs:
           run-id: ${{ inputs.runtimes || github.run_id }}
           github-token: ${{ github.token }}
 
+      # Runtimes of an earlier run must be of the release pinned now.
+      - name: Check the runtimes
+        run: |
+          . wpe/versions.env
+          for rid in linux-x64 linux-arm64; do
+            manifest="wpe/out/$rid/manifest.txt"
+            [ -f "$manifest" ] || { echo "::error::No $rid runtime"; exit 1; }
+            grep -qxF "source     wpewebkit-$WPE_VERSION.tar.xz, sha256 $WPE_SHA256" "$manifest" \
+              || { echo "::error::The $rid runtime is not built from WPE WebKit $WPE_VERSION: $(head -n 1 "$manifest")"; exit 1; }
+          done
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
       - name: Pack
-        env:
-          SUFFIX: ${{ inputs.suffix }}
-          RELEASE: ${{ inputs.release }}
-        run: |
-          if [ -n "$SUFFIX" ] && [ "$RELEASE" = true ]; then echo "::error::Give a suffix or release, not both"; exit 1; fi
-          if [ -n "$SUFFIX" ]; then properties="-p:VersionSuffix=$SUFFIX"
-          elif [ "$RELEASE" = true ]; then properties="-p:FujuRelease=true"
-          else properties=""
-          fi
-          dotnet pack src/Fuju.WebView.WPE -c Release ${properties:+"$properties"}
+        run: dotnet pack src/Fuju.WebView.WPE -c Release -p:FujuRelease=true -p:FujuRevision=${{ needs.upstream.outputs.revision }}
 
       # Both runtimes are in the package, and it is within nuget.org's limit of 250 MB.
       - name: Check the package
@@ -176,7 +236,7 @@ jobs:
   publish:
     name: Publish to nuget.org
     needs: pack
-    if: ${{ !cancelled() && needs.pack.result == 'success' && inputs.publish }}
+    if: ${{ !cancelled() && needs.pack.result == 'success' && inputs.action != 'dry-run' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -201,4 +261,25 @@ jobs:
       - name: Push
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+
+  commit:
+    name: Commit the pin
+    needs: [upstream, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.upstream.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Commit
+        env:
+          VERSION: ${{ needs.upstream.outputs.version }}
+        run: |
+          sh wpe/upstream.sh pin "$VERSION" "${{ needs.upstream.outputs.sha256 }}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -am "Build WPE WebKit $VERSION, the newest release of its series"
+          git pull -q --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
