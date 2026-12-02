@@ -10,7 +10,10 @@ sh wpe/build.sh    # wpe/out/<rid>/, for the host's architecture; needs the buil
 `src/Fuju.WebView.WPE` packs it; a project that imports `src/Fuju.WebView.WPE/build/Fuju.WebView.WPE.targets` from a
 checkout instead copies the runtime from `wpe/out/` to its output and publish directories.
 
-- `versions.env`: the pinned release and its SHA-256.
+- `versions.env`: the stable series followed (`WPE_SERIES`), the pinned release and its SHA-256.
+- `upstream.sh`: `check` names the newest release of that series on wpewebkit.org, its SHA-256 from the release's
+  `.sums` file, and the newest release of a later stable series if there is one; `pin` moves `versions.env` and
+  `THIRD-PARTY-NOTICES` to a release. The Release workflow runs both.
 - `patches/0001-relocatable-runtime.patch`: release builds only look under their configured prefix. The patch finds
   the helper processes relative to `libWPEWebKit-2.0.so.1` (`dladdr`), mounts that directory into the bubblewrap
   sandbox, and runs without the sandbox, with a warning, where `bwrap` or `xdg-dbus-proxy` is missing. The injected

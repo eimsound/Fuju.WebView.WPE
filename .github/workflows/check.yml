@@ -28,6 +28,14 @@ jobs:
           for script in wpe/*.sh; do sh -n "$script"; done
           shellcheck -S warning wpe/*.sh
 
+      # The notices name the release versions.env pins (wpe/upstream.sh pin keeps them together).
+      - name: Check the notices name the pinned release
+        run: |
+          . wpe/versions.env
+          for line in "WPE WebKit $WPE_VERSION" "Source: https://wpewebkit.org/releases/wpewebkit-$WPE_VERSION.tar.xz" "SHA-256 $WPE_SHA256"; do
+            grep -q "$line\$" THIRD-PARTY-NOTICES || { echo "::error::THIRD-PARTY-NOTICES does not name $line"; exit 1; }
+          done
+
       - name: Restore the WPE WebKit release
         uses: actions/cache@v4
         with:
