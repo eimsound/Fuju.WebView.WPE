@@ -1,0 +1,164 @@
+# Builds the WPE WebKit runtime on each architecture (wpe/build.sh), packs Fuju.WebView.WPE with both, and publishes it
+# to nuget.org when asked.
+#
+# Started by hand (Actions > Release > Run workflow). The version is the repository's VersionPrefix
+# (Directory.Build.props) with a suffix: the suffix given ("preview.1"), none with "release", or "dev" with neither.
+# Nothing is published unless "publish" is ticked: the run stops after the package is made and checked, and keeps it as
+# the run's "package" artifact. Publishing needs the repository secret NUGET_API_KEY.
+#
+# A WebKit build takes hours on a hosted runner. Its compiler cache is saved whether or not the build finishes, so a run
+# that times out leaves the next one less to compile.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      suffix:
+        description: Version suffix for a preview, such as preview.1 (empty for a release or a dev build)
+        type: string
+        default: ''
+      release:
+        description: A release, without a suffix (FujuRelease=true)
+        type: boolean
+        default: false
+      publish:
+        description: Publish to nuget.org (otherwise only build, pack and check)
+        type: boolean
+        default: false
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  runtime:
+    name: WPE WebKit ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    env:
+      CCACHE_MAXSIZE: 4G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+
+      # The download and the build tree (wpe/build.sh's WPE_WORK), and the compiler cache, outside the checkout.
+      - name: Choose the work directories
+        run: |
+          echo "WPE_WORK=$RUNNER_TEMP/wpe-work" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/wpe-ccache" >> "$GITHUB_ENV"
+
+      # What wpe/build.sh needs (wpe/README.md): the toolchain, and the -dev packages of the libraries WebKit links.
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build ccache gperf ruby unifdef python3 perl curl ca-certificates xz-utils \
+            pkg-config patchelf file \
+            libglib2.0-dev libsoup-3.0-dev libicu-dev libxml2-dev libxslt1-dev libsqlite3-dev libjpeg-dev libpng-dev \
+            libwebp-dev libharfbuzz-dev libfreetype-dev libfontconfig-dev libepoxy-dev libgbm-dev libdrm-dev \
+            libegl-dev libgles-dev libwayland-dev wayland-protocols libxkbcommon-dev libgcrypt20-dev libtasn1-6-dev \
+            libhyphen-dev libseccomp-dev liblcms2-dev libwoff-dev zlib1g-dev libatk1.0-dev libatk-bridge2.0-dev \
+            libsystemd-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
+            libexpat1-dev bubblewrap xdg-dbus-proxy
+
+      - name: Restore the release download and the compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.WPE_WORK }}/*.tar.xz
+            ${{ env.CCACHE_DIR }}
+          key: wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-${{ github.run_id }}
+          restore-keys: |
+            wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-
+            wpe-${{ matrix.rid }}-
+
+      # About 2 GB of memory per compile job at its peak: as many jobs as processors, as far as memory allows.
+      # Ends early enough for the compiler cache to be saved within the job's six hours.
+      - name: Build
+        timeout-minutes: 320
+        run: |
+          memory=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+          jobs=$(( memory / 3 )); [ "$jobs" -ge 1 ] || jobs=1
+          [ "$jobs" -le "$(nproc)" ] || jobs=$(nproc)
+          echo "$(nproc) processors, $memory GB, $jobs jobs"
+          ccache --zero-stats
+          WPE_JOBS=$jobs sh wpe/build.sh
+          ccache --show-stats
+          cat "wpe/out/${{ matrix.rid }}/manifest.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the release download and the compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.WPE_WORK }}/*.tar.xz
+            ${{ env.CCACHE_DIR }}
+          key: wpe-${{ matrix.rid }}-${{ hashFiles('wpe/versions.env') }}-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.rid }}
+          path: wpe/out/${{ matrix.rid }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    name: Pack
+    needs: runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          path: wpe/out
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Pack
+        env:
+          SUFFIX: ${{ inputs.suffix }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [ -n "$SUFFIX" ] && [ "$RELEASE" = true ]; then echo "::error::Give a suffix or release, not both"; exit 1; fi
+          if [ -n "$SUFFIX" ]; then properties="-p:VersionSuffix=$SUFFIX"
+          elif [ "$RELEASE" = true ]; then properties="-p:FujuRelease=true"
+          else properties=""
+          fi
+          dotnet pack src/Fuju.WebView.WPE -c Release ${properties:+"$properties"}
+
+      # Both runtimes are in the package, and it is within nuget.org's limit of 250 MB.
+      - name: Check the package
+        run: |
+          package=$(ls artifacts/package/release/*.nupkg)
+          for rid in linux-x64 linux-arm64; do
+            unzip -l "$package" | grep -q " wpe/$rid/lib/libWPEWebKit-2.0.so.1\$" || { echo "::error::No $rid runtime in $package"; exit 1; }
+          done
+          size=$(stat -c %s "$package")
+          echo "$(basename "$package"): $(( size / 1048576 )) MB" >> "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le 262144000 ] || { echo "::error::$package is larger than 250 MB"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: artifacts/package/release/*.nupkg
+          if-no-files-found: error
+
+      - name: Publish to nuget.org
+        if: inputs.publish
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push artifacts/package/release/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

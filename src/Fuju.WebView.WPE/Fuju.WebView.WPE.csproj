@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Packs the WPE WebKit runtime that wpe/build.sh makes (wpe/out/<rid>/) as Fuju.WebView.WPE: an application on Linux
+    that references it carries WPE WebKit in its own directory (wpe/ beside the executable), and Fuju.WebView loads it
+    from there before looking for a system installation. Fedora, Ubuntu and the Flatpak runtimes package no WPE WebKit
+    with the WPEPlatform API, so an application that must show web content there references this package.
+
+      dotnet pack src/Fuju.WebView.WPE     every runtime identifier wpe/out has (linux-arm64, linux-x64)
+
+    The package holds files only. build/Fuju.WebView.WPE.targets copies the runtime of the application's identifier
+    (or of the build machine, on Linux, without one) to the output and publish directories; Directory.Build.targets
+    ships build/ as buildTransitive/.
+  -->
+
+  <PropertyGroup>
+    <_FujuWpeOut>$(MSBuildThisFileDirectory)../../wpe/out/</_FujuWpeOut>
+    <IsPackable Condition="Exists('$(_FujuWpeOut)linux-arm64/manifest.txt') or Exists('$(_FujuWpeOut)linux-x64/manifest.txt')">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' != 'true'">false</IsPackable>
+    <Description>WPE WebKit for Fuju.WebView on Linux, carried with the application: the engine built from wpewebkit.org's release (with the patch that lets it run from any directory), its helper processes and the libraries whose sonames differ between distributions. Fuju.WebView loads it from the application's directory, under Wayland and X11, where the system has no WPE WebKit 2.54 (Fedora, Ubuntu, Flatpak). WPE WebKit is LGPL-2.1 and BSD licensed; THIRD-PARTY-NOTICES in the package lists every component it carries, its licence and its source, and wpe/ in the repository builds this package from the published source.</Description>
+    <PackageTags>fuju;webview;wpe;webkit;linux;wayland</PackageTags>
+
+    <!-- The package holds files only: no assembly, no dependencies, no symbols. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5128;NU5100</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(_FujuWpeOut)linux-arm64/**" Pack="true" PackagePath="wpe/linux-arm64/" />
+    <None Include="$(_FujuWpeOut)linux-x64/**" Pack="true" PackagePath="wpe/linux-x64/" />
+    <None Include="../../wpe/patches/*.patch;../../wpe/build.sh;../../wpe/package.sh;../../wpe/versions.env;../../wpe/README.md" Pack="true" PackagePath="source/" />
+  </ItemGroup>
+
+</Project>

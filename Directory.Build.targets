@@ -1,0 +1,30 @@
+<Project>
+
+  <!--
+    How a packable project is packed: metadata; at the package root the repository's licence (LICENSE, NOTICE), the
+    notices and licences of the third-party components the package carries (THIRD-PARTY-NOTICES, also the package's
+    licence file) and README.md; and everything in the project's build/ directory in buildTransitive/, so that an
+    executable which references the package directly or through another project imports it. A file named after the
+    package is imported by NuGet.
+  -->
+
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <Authors>Fuju contributors</Authors>
+    <Company>Fuju</Company>
+    <Product>Fuju</Product>
+    <Copyright>Copyright 2026 Tryanks</Copyright>
+    <PackageLicenseFile>THIRD-PARTY-NOTICES</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/eimsound/Fuju.WebView.WPE</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/eimsound/Fuju.WebView.WPE</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE;$(MSBuildThisFileDirectory)NOTICE;$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES;$(MSBuildThisFileDirectory)README.md"
+          Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(MSBuildProjectDirectory)/build/**/*" Pack="true" PackagePath="buildTransitive/%(RecursiveDir)" Visible="false" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,58 @@
+# What a push or pull request can check without building WebKit: the build scripts, that the patches apply to the
+# pinned WPE WebKit release, and that the project builds. The runtime itself is built by the Release workflow.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the scripts
+        run: |
+          for script in wpe/*.sh; do sh -n "$script"; done
+          shellcheck -S warning wpe/*.sh
+
+      - name: Restore the WPE WebKit release
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wpe-release
+          key: wpe-release-${{ hashFiles('wpe/versions.env') }}
+
+      - name: Apply the patches to the release
+        run: |
+          . wpe/versions.env
+          tarball="$RUNNER_TEMP/wpe-release/wpewebkit-$WPE_VERSION.tar.xz"
+          if [ ! -f "$tarball" ]; then
+            mkdir -p "$RUNNER_TEMP/wpe-release"
+            curl -sSLf -o "$tarball" "https://wpewebkit.org/releases/wpewebkit-$WPE_VERSION.tar.xz"
+          fi
+          echo "$WPE_SHA256  $tarball" | sha256sum -c --quiet -
+          src="$RUNNER_TEMP/wpe-src"
+          mkdir -p "$src"
+          tar -xf "$tarball" -C "$src" --strip-components=1
+          for patch in wpe/patches/*.patch; do
+            patch -d "$src" -p1 --forward --quiet < "$patch"
+          done
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build Fuju.WebView.WPE.slnx

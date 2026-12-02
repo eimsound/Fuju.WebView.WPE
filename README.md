@@ -1,0 +1,34 @@
+# Fuju.WebView.WPE
+
+WPE WebKit for [Fuju.WebView](https://github.com/eimsound/Fuju.WebView) on Linux, carried with the application.
+Fuju.WebView shows web content with WPE WebKit 2.54 and its WPEPlatform API, which Fedora, Ubuntu and the Flatpak
+runtimes do not package. An application that references this package carries its own copy in `wpe/` beside its
+executable, and Fuju.WebView loads it from there before looking for a system installation, under Wayland and X11.
+
+```xml
+<PackageReference Include="Fuju.WebView.WPE" Version="0.1.0" />
+```
+
+The package holds files only: the engine built from wpewebkit.org's release with one patch (it finds its helper
+processes relative to itself, and runs without the bubblewrap sandbox, with a warning, where `bwrap` or
+`xdg-dbus-proxy` is missing), its helper processes, the Web Inspector's resources, and the libraries whose sonames
+differ between distributions (ICU, libxml2, libxslt, libjpeg, hyphen, harfbuzz-icu). It copies the runtime of the
+application's runtime identifier (`linux-x64`, `linux-arm64`) to the output and publish directories; for any other
+identifier it does nothing. The runtime needs glibc 2.38 or later and the system libraries `wpe/<rid>/manifest.txt`
+lists, which every GNOME or KDE desktop installs.
+
+## Building
+
+`wpe/` builds the runtime on Ubuntu 24.04 for the machine's architecture, into `wpe/out/<rid>/`; `wpe/README.md` says
+what it needs. `dotnet pack src/Fuju.WebView.WPE` then packs every runtime `wpe/out/` has, to
+`artifacts/package/release/`. The version is `0.1.0-dev`; `-p:VersionSuffix=preview.1` makes a preview and
+`-p:FujuRelease=true` a release.
+
+The Release workflow (Actions > Release > Run workflow) builds both runtimes on GitHub's runners and packs them; it
+publishes to nuget.org only when asked to.
+
+## Licence
+
+The repository's own files are licensed under the Apache License 2.0 (`LICENSE`, `NOTICE`). WPE WebKit and the
+libraries the package carries are under their own licences (LGPL-2.1 and BSD for WPE WebKit): `THIRD-PARTY-NOTICES`,
+in the repository and in the package, lists each, with its licence and where its source is.

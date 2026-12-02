@@ -1,0 +1,36 @@
+<Project>
+
+  <!--
+    Copies the WPE WebKit runtime of the application's runtime identifier to wpe/ in the output and publish
+    directories, where Fuju.WebView looks for it first. Without a runtime identifier, a build on Linux takes the build
+    machine's. In the package the runtimes are in wpe/<rid>/; imported from a checkout of the Fuju.WebView.WPE repository,
+    from its wpe/out/<rid>/ (FujuWpeRuntimes sets another directory). Nothing happens for an identifier with no runtime.
+  -->
+
+  <PropertyGroup>
+    <FujuWpeRuntimes Condition="'$(FujuWpeRuntimes)' == '' and Exists('$(MSBuildThisFileDirectory)../wpe/')">$(MSBuildThisFileDirectory)../wpe/</FujuWpeRuntimes>
+    <FujuWpeRuntimes Condition="'$(FujuWpeRuntimes)' == ''">$(MSBuildThisFileDirectory)../../../wpe/out/</FujuWpeRuntimes>
+    <_FujuWpeRid>$(RuntimeIdentifier)</_FujuWpeRid>
+    <_FujuWpeRid Condition="'$(_FujuWpeRid)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">$(NETCoreSdkRuntimeIdentifier)</_FujuWpeRid>
+    <_FujuWpeRuntime>$(FujuWpeRuntimes)$(_FujuWpeRid)/</_FujuWpeRuntime>
+    <_FujuWpeAvailable Condition="'$(_FujuWpeRid)' != '' and Exists('$(_FujuWpeRuntime)lib/libWPEWebKit-2.0.so.1')">true</_FujuWpeAvailable>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_FujuWpeAvailable)' == 'true'">
+    <None Include="$(_FujuWpeRuntime)**" Exclude="$(_FujuWpeRuntime)manifest.txt"
+          Link="wpe/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <!-- Packages do not keep the executable bit, and the helper processes need it. -->
+  <Target Name="_FujuWpeMarkOutputExecutable" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(_FujuWpeAvailable)' == 'true' and !$([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="chmod +x &quot;$(OutDir)wpe/libexec/wpe-webkit-2.0/&quot;*" />
+  </Target>
+
+  <Target Name="_FujuWpeMarkPublishExecutable" AfterTargets="Publish"
+          Condition="'$(_FujuWpeAvailable)' == 'true' and !$([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="chmod +x &quot;$(PublishDir)wpe/libexec/wpe-webkit-2.0/&quot;*" />
+  </Target>
+
+</Project>
