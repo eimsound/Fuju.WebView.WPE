@@ -19,6 +19,7 @@
     <IsPackable Condition="'$(IsPackable)' != 'true'">false</IsPackable>
     <Description>WPE WebKit for Fuju.WebView on Linux, carried with the application: the engine built from wpewebkit.org's release (with the patch that lets it run from any directory), its helper processes and the libraries whose sonames differ between distributions. Fuju.WebView loads it from the application's directory, under Wayland and X11, where the system has no WPE WebKit 2.54 (Fedora, Ubuntu, Flatpak). WPE WebKit is LGPL-2.1 and BSD licensed; THIRD-PARTY-NOTICES in the package lists every component it carries, its licence and its source, and wpe/ in the repository builds this package from the published source.</Description>
     <PackageTags>fuju;webview;wpe;webkit;linux;wayland</PackageTags>
+    <PackageReleaseNotes>The WPE WebKit release it carries: https://wpewebkit.org/release/wpewebkit-$(FujuWpeVersion).html</PackageReleaseNotes>
 
     <!-- The package holds files only: no assembly, no dependencies, no symbols. -->
     <IncludeBuildOutput>false</IncludeBuildOutput>

@@ -5,8 +5,8 @@ Fuju.WebView shows web content with WPE WebKit 2.54 and its WPEPlatform API, whi
 runtimes do not package. An application that references this package carries its own copy in `wpe/` beside its
 executable, and Fuju.WebView loads it from there before looking for a system installation, under Wayland and X11.
 
-```xml
-<PackageReference Include="Fuju.WebView.WPE" Version="2.54.4" />
+```sh
+dotnet add package Fuju.WebView.WPE
 ```
 
 The package holds files only: the engine built from wpewebkit.org's release with one patch (it finds its helper
