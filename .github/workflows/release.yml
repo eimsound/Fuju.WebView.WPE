@@ -64,7 +64,7 @@ jobs:
       newer_series: ${{ steps.check.outputs.newer_series }}
       revision: ${{ steps.plan.outputs.revision }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # GitHub disables the schedule of a public repository after 60 days without activity; enabling the workflow
       # again counts as activity.
@@ -139,7 +139,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pin the release
         run: sh wpe/upstream.sh pin "${{ needs.upstream.outputs.version }}" "${{ needs.upstream.outputs.sha256 }}"
@@ -168,7 +168,7 @@ jobs:
           WPE_WORK="$RUNNER_TEMP/wpe-work" WPE_JOBS=$jobs sh wpe/build.sh
           cat "wpe/out/${{ matrix.rid }}/manifest.txt" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}
           path: wpe/out/${{ matrix.rid }}/
@@ -186,12 +186,12 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pin the release
         run: sh wpe/upstream.sh pin "${{ needs.upstream.outputs.version }}" "${{ needs.upstream.outputs.sha256 }}"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: linux-*
           path: wpe/out
@@ -209,7 +209,7 @@ jobs:
               || { echo "::error::The $rid runtime is not built from WPE WebKit $WPE_VERSION: $(head -n 1 "$manifest")"; exit 1; }
           done
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -227,7 +227,7 @@ jobs:
           echo "$(basename "$package"): $(( size / 1048576 )) MB" >> "$GITHUB_STEP_SUMMARY"
           [ "$size" -le 262144000 ] || { echo "::error::$package is larger than 250 MB"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package
           path: artifacts/package/release/*.nupkg
@@ -242,7 +242,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package
           path: packages
@@ -272,7 +272,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Commit
         env:
