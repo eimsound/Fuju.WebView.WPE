@@ -17,8 +17,8 @@ env:
   DOTNET_CLI_UI_LANGUAGE: en
 
 jobs:
-  check:
-    name: Check
+  patches:
+    name: Scripts and patches
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -61,6 +61,13 @@ jobs:
           for patch in wpe/patches/*.patch; do
             patch -d "$src" -p1 --forward --quiet < "$patch"
           done
+
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
         with:
