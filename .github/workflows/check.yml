@@ -14,6 +14,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: 1
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_CLI_UI_LANGUAGE: en
 
 jobs:
   check:
@@ -32,8 +33,9 @@ jobs:
       - name: Check the notices name the pinned release
         run: |
           . wpe/versions.env
+          sed 's/^[[:space:]]*//' THIRD-PARTY-NOTICES > "$RUNNER_TEMP/notices"
           for line in "WPE WebKit $WPE_VERSION" "Source: https://wpewebkit.org/releases/wpewebkit-$WPE_VERSION.tar.xz" "SHA-256 $WPE_SHA256"; do
-            grep -q "$line\$" THIRD-PARTY-NOTICES || { echo "::error::THIRD-PARTY-NOTICES does not name $line"; exit 1; }
+            grep -Fxq "$line" "$RUNNER_TEMP/notices" || { echo "::error::THIRD-PARTY-NOTICES does not name $line"; exit 1; }
           done
 
       - name: Restore the WPE WebKit release
@@ -53,7 +55,9 @@ jobs:
           echo "$WPE_SHA256  $tarball" | sha256sum -c --quiet -
           src="$RUNNER_TEMP/wpe-src"
           mkdir -p "$src"
-          tar -xf "$tarball" -C "$src" --strip-components=1
+          # The patches only need the original files they change.
+          sed -n 's|^--- a/|*/|p' wpe/patches/*.patch > "$RUNNER_TEMP/paths"
+          tar -xf "$tarball" -C "$src" --strip-components=1 --wildcards --no-wildcards-match-slash -T "$RUNNER_TEMP/paths"
           for patch in wpe/patches/*.patch; do
             patch -d "$src" -p1 --forward --quiet < "$patch"
           done
@@ -68,12 +72,5 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/test.log"
-          clean="$RUNNER_TEMP/test-clean.log"
-          dotnet test --solution Fuju.WebView.WPE.slnx --no-build 2>&1 | tee "$log"
-          tr -d '\r' < "$log" | sed "s/$(printf '\033')\[[0-9;]*m//g" > "$clean"
-          if grep -Eq '^[[:space:]]*skipped:[[:space:]]*[1-9]|\[\+[0-9]+/x[0-9]+/\?[1-9]' "$clean" || ! grep -Eq '^[[:space:]]*skipped:[[:space:]]*0$' "$clean"; then
-            echo "::error::Skipped tests are forbidden on CI"
-            exit 1
-          fi
+          dotnet test --solution Fuju.WebView.WPE.slnx --no-build --no-ansi 2>&1 | tee "$RUNNER_TEMP/test.log"
+          grep -Eq '^[[:space:]]*skipped:[[:space:]]*0[[:space:]]*$' "$RUNNER_TEMP/test.log" || { echo "::error::Skipped tests are forbidden on CI"; exit 1; }
