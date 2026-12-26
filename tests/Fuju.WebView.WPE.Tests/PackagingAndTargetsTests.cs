@@ -104,13 +104,14 @@ public sealed class PackagingAndTargetsTests
                     Assert.IsTrue(File.GetUnixFileMode(Path.Combine(wpe, helper)).HasFlag(UnixFileMode.UserExecute));
             }
 
-            // The import selects files at evaluation time, even before a restore.
+            // Neither hook may try to chmod a missing helper. Run them without compiling the consumer again.
             await Task.WhenAll(CheckAbsentAsync("win-x64"), CheckAbsentAsync("linux-arm64"));
 
             async Task CheckAbsentAsync(string rid)
             {
                 using var items = JsonDocument.Parse(await RunDotnet(consumer, "msbuild",
-                    $"-p:RuntimeIdentifier={rid}", "-getItem:None"));
+                    $"-p:RuntimeIdentifier={rid}", "-target:_FujuWpeMarkOutputExecutable,_FujuWpeMarkPublishExecutable",
+                    "-getItem:None"));
                 Assert.AreEqual(0, items.RootElement.GetProperty("Items").GetProperty("None").GetArrayLength(), rid);
             }
         }
