@@ -7,9 +7,13 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push cancels the run of the one before it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: 1
@@ -22,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the scripts
         run: |
@@ -38,20 +42,11 @@ jobs:
             grep -Fxq "$line" "$RUNNER_TEMP/notices" || { echo "::error::THIRD-PARTY-NOTICES does not name $line"; exit 1; }
           done
 
-      - name: Restore the WPE WebKit release
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/wpe-release
-          key: wpe-release-${{ hashFiles('wpe/versions.env') }}
-
       - name: Apply the patches to the release
         run: |
           . wpe/versions.env
-          tarball="$RUNNER_TEMP/wpe-release/wpewebkit-$WPE_VERSION.tar.xz"
-          if [ ! -f "$tarball" ]; then
-            mkdir -p "$RUNNER_TEMP/wpe-release"
-            curl -sSLf -o "$tarball" "https://wpewebkit.org/releases/wpewebkit-$WPE_VERSION.tar.xz"
-          fi
+          tarball="$RUNNER_TEMP/wpewebkit-$WPE_VERSION.tar.xz"
+          curl -sSLf --retry 3 -o "$tarball" "https://wpewebkit.org/releases/wpewebkit-$WPE_VERSION.tar.xz"
           echo "$WPE_SHA256  $tarball" | sha256sum -c --quiet -
           src="$RUNNER_TEMP/wpe-src"
           mkdir -p "$src"
@@ -67,9 +62,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
