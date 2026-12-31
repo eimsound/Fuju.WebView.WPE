@@ -14,7 +14,8 @@ processes relative to itself, and runs without the bubblewrap sandbox, with a wa
 `xdg-dbus-proxy` is missing), its helper processes, the Web Inspector's resources, and the libraries whose sonames
 differ between distributions (ICU, libxml2, libxslt, libjpeg, hyphen, harfbuzz-icu). It copies the runtime of the
 application's runtime identifier (`linux-x64`, `linux-arm64`) to the output and publish directories; for any other
-identifier it does nothing. The runtime needs glibc 2.38 or later and the system libraries `wpe/<rid>/manifest.txt`
+identifier it does nothing. `THIRD-PARTY-NOTICES`, with the licences of all of this, goes into the application's `wpe/`
+too, so that shipping the application ships them. The runtime needs glibc 2.38 or later and the system libraries `wpe/<rid>/manifest.txt`
 lists, which every GNOME or KDE desktop installs.
 
 ## Building

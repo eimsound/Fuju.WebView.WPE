@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -54,6 +55,81 @@ public sealed class PackagingAndTargetsTests
             "-p:FujuRevision=2", "-p:FujuRelease=true"));
     }
 
+    private static readonly string s_library = Path.Combine("lib", "libWPEWebKit-2.0.so.1");
+    private static readonly string s_helper = Path.Combine("libexec", "wpe-webkit-2.0", "WPENetworkProcess");
+    private static readonly string s_resource = Path.Combine("share", "wpe-webkit-2.0", "inspector.gresource");
+
+    // A runtime whose files hold their own names.
+    private static void WriteRuntime(string runtime)
+    {
+        foreach (string file in new[] { s_library, s_helper, s_resource, "manifest.txt" })
+        {
+            string path = Path.Combine(runtime, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, file);
+        }
+    }
+
+    private static string WriteConsumer(string temp, string targets, string properties = "")
+    {
+        string consumer = Directory.CreateDirectory(Path.Combine(temp, "consumer")).FullName;
+        File.WriteAllText(Path.Combine(consumer, "Consumer.csproj"),
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <EnableDefaultItems>false</EnableDefaultItems>
+                {properties}
+              </PropertyGroup>
+              <Import Project="{targets}" />
+            </Project>
+            """);
+        return consumer;
+    }
+
+    // The build and publish outputs hold the runtime, with the licences of what is in it.
+    private static async Task PublishAndCheckAsync(string temp, string consumer)
+    {
+        string notices = File.ReadAllText(Path.Combine(FindRepoRoot(), "THIRD-PARTY-NOTICES"));
+        string output = Path.Combine(temp, "out");
+        string publish = Path.Combine(temp, "publish");
+        await RunDotnet(consumer, "publish", "-p:RuntimeIdentifier=linux-x64",
+            $"-p:OutputPath={output}", $"-p:PublishDir={publish}");
+        foreach (string dir in new[] { output, publish })
+        {
+            string wpe = Path.Combine(dir, "wpe");
+            foreach (string file in new[] { s_library, s_helper, s_resource })
+                Assert.AreEqual(file, File.ReadAllText(Path.Combine(wpe, file)));
+            Assert.AreEqual(notices, File.ReadAllText(Path.Combine(wpe, "THIRD-PARTY-NOTICES")));
+            Assert.IsFalse(File.Exists(Path.Combine(wpe, "manifest.txt")));
+            if (!OperatingSystem.IsWindows())
+                Assert.IsTrue(File.GetUnixFileMode(Path.Combine(wpe, s_helper)).HasFlag(UnixFileMode.UserExecute));
+        }
+    }
+
+    [TestMethod]
+    public async Task ThePackageBringsTheRuntimeAndItsLicencesIntoTheApplication()
+    {
+        string temp = Directory.CreateTempSubdirectory("fuju-wpe-").FullName;
+        try
+        {
+            string runtimes = Path.Combine(temp, "runtimes") + Path.DirectorySeparatorChar;
+            WriteRuntime(Path.Combine(runtimes, "linux-x64"));
+            await RunDotnet(FindRepoRoot(), "pack", Path.Combine("src", "Fuju.WebView.WPE", "Fuju.WebView.WPE.csproj"),
+                $"-p:_FujuWpeOut={runtimes}", $"-p:ArtifactsPath={Path.Combine(temp, "artifacts")}",
+                $"-p:PackageOutputPath={temp}");
+            string package = Path.Combine(temp, "package");
+            ZipFile.ExtractToDirectory(Directory.GetFiles(temp, "*.nupkg").Single(), package);
+
+            await PublishAndCheckAsync(temp, WriteConsumer(temp,
+                Path.Combine(package, "buildTransitive", "Fuju.WebView.WPE.targets")));
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
     [TestMethod]
     public async Task OnlyTheMatchingRuntimeIsCopiedToBuildAndPublishOutputs()
     {
@@ -62,47 +138,14 @@ public sealed class PackagingAndTargetsTests
         try
         {
             string runtimes = Path.Combine(temp, "runtimes") + Path.DirectorySeparatorChar;
-            string runtime = Path.Combine(runtimes, "linux-x64");
-            string library = Path.Combine("lib", "libWPEWebKit-2.0.so.1");
-            string helper = Path.Combine("libexec", "wpe-webkit-2.0", "WPENetworkProcess");
-            string resource = Path.Combine("share", "wpe-webkit-2.0", "inspector.gresource");
-            foreach (string file in new[] { library, helper, resource, "manifest.txt" })
-            {
-                string path = Path.Combine(runtime, file);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, file);
-            }
+            WriteRuntime(Path.Combine(runtimes, "linux-x64"));
 
             // An incomplete runtime must not contribute even the files that exist.
             string partial = Directory.CreateDirectory(Path.Combine(runtimes, "linux-arm64")).FullName;
             File.WriteAllText(Path.Combine(partial, "incomplete"), "");
 
-            string consumer = Directory.CreateDirectory(Path.Combine(temp, "consumer")).FullName;
-            File.WriteAllText(Path.Combine(consumer, "Consumer.csproj"),
-                $"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <TargetFramework>net11.0</TargetFramework>
-                    <EnableDefaultItems>false</EnableDefaultItems>
-                    <FujuWpeRuntimes>{runtimes}</FujuWpeRuntimes>
-                  </PropertyGroup>
-                  <Import Project="{targets}" />
-                </Project>
-                """);
-
-            string output = Path.Combine(temp, "out");
-            string publish = Path.Combine(temp, "publish");
-            await RunDotnet(consumer, "publish", "-p:RuntimeIdentifier=linux-x64",
-                $"-p:OutputPath={output}", $"-p:PublishDir={publish}");
-            foreach (string dir in new[] { output, publish })
-            {
-                string wpe = Path.Combine(dir, "wpe");
-                foreach (string file in new[] { library, helper, resource })
-                    Assert.AreEqual(file, File.ReadAllText(Path.Combine(wpe, file)));
-                Assert.IsFalse(File.Exists(Path.Combine(wpe, "manifest.txt")));
-                if (!OperatingSystem.IsWindows())
-                    Assert.IsTrue(File.GetUnixFileMode(Path.Combine(wpe, helper)).HasFlag(UnixFileMode.UserExecute));
-            }
+            string consumer = WriteConsumer(temp, targets, $"<FujuWpeRuntimes>{runtimes}</FujuWpeRuntimes>");
+            await PublishAndCheckAsync(temp, consumer);
 
             // Neither hook may try to chmod a missing helper. Run them without compiling the consumer again.
             await Task.WhenAll(CheckAbsentAsync("win-x64"), CheckAbsentAsync("linux-arm64"));

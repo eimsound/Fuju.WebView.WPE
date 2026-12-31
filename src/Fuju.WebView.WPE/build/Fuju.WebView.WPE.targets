@@ -5,6 +5,8 @@
     directories, where Fuju.WebView looks for it first. Without a runtime identifier, a build on Linux takes the build
     machine's. In the package the runtimes are in wpe/<rid>/; imported from a checkout of the Fuju.WebView.WPE repository,
     from its wpe/out/<rid>/ (FujuWpeRuntimes sets another directory). Nothing happens for an identifier with no runtime.
+    THIRD-PARTY-NOTICES, with the licences of all that the runtime holds, goes with it: at the root of the package and of
+    the checkout.
   -->
 
   <PropertyGroup>
@@ -16,9 +18,16 @@
     <_FujuWpeAvailable Condition="'$(_FujuWpeRid)' != '' and Exists('$(_FujuWpeRuntime)lib/libWPEWebKit-2.0.so.1')">true</_FujuWpeAvailable>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <_FujuWpeNotices>$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES</_FujuWpeNotices>
+    <_FujuWpeNotices Condition="!Exists('$(_FujuWpeNotices)')">$(MSBuildThisFileDirectory)../../../THIRD-PARTY-NOTICES</_FujuWpeNotices>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(_FujuWpeAvailable)' == 'true'">
     <None Include="$(_FujuWpeRuntime)**" Exclude="$(_FujuWpeRuntime)manifest.txt"
           Link="wpe/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(_FujuWpeNotices)" Link="wpe/THIRD-PARTY-NOTICES"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
