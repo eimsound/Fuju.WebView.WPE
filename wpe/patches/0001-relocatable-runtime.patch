@@ -1,19 +1,40 @@
 --- a/Source/WTF/wtf/glib/Sandbox.cpp
 +++ b/Source/WTF/wtf/glib/Sandbox.cpp
-@@ -83,7 +83,15 @@
+@@ -83,7 +83,36 @@
  bool shouldUseBubblewrap()
  {
  #if ENABLE(BUBBLEWRAP_SANDBOX)
 -    return !isInsideFlatpak() && !isInsideSnap() && !isInsideUnsupportedContainer();
-+    // A runtime bundled with an application may run where bubblewrap or xdg-dbus-proxy is not installed: its
-+    // processes then run without the sandbox rather than not at all.
-+    static bool sandboxProgramsFound = [] {
-+        if (g_file_test(BWRAP_EXECUTABLE, G_FILE_TEST_IS_EXECUTABLE) && g_file_test(DBUS_PROXY_EXECUTABLE, G_FILE_TEST_IS_EXECUTABLE))
-+            return true;
-+        g_warning("%s or %s is missing: WebKit processes run without a sandbox", BWRAP_EXECUTABLE, DBUS_PROXY_EXECUTABLE);
++    if (isInsideFlatpak() || isInsideSnap() || isInsideUnsupportedContainer())
 +        return false;
++
++    // A runtime bundled with an application may run where bubblewrap or xdg-dbus-proxy is not installed, or where the
++    // system refuses bubblewrap the user namespace it needs, as Ubuntu's AppArmor does by default. Launching a process
++    // in a sandbox would then abort the application: its processes run without the sandbox instead.
++    static bool sandboxWorks = [] {
++        if (!g_file_test(BWRAP_EXECUTABLE, G_FILE_TEST_IS_EXECUTABLE) || !g_file_test(DBUS_PROXY_EXECUTABLE, G_FILE_TEST_IS_EXECUTABLE)) {
++            g_warning("%s or %s is missing: WebKit processes run without a sandbox", BWRAP_EXECUTABLE, DBUS_PROXY_EXECUTABLE);
++            return false;
++        }
++        const char* bwrapArgs[] = {
++            BWRAP_EXECUTABLE,
++            "--ro-bind", "/", "/",
++            "--proc", "/proc",
++            "--dev", "/dev",
++            "--unshare-all",
++            "true",
++            nullptr
++        };
++        int waitStatus = 0;
++        char* errors = nullptr;
++        bool works = g_spawn_sync(nullptr, const_cast<char**>(bwrapArgs), nullptr, G_SPAWN_STDOUT_TO_DEV_NULL, nullptr, nullptr,
++            nullptr, &errors, &waitStatus, nullptr) && g_spawn_check_wait_status(waitStatus, nullptr);
++        if (!works)
++            g_warning("%s cannot make a sandbox (%s): WebKit processes run without one", BWRAP_EXECUTABLE, errors ? g_strstrip(errors) : "it did not start");
++        g_free(errors);
++        return works;
 +    }();
-+    return sandboxProgramsFound && !isInsideFlatpak() && !isInsideSnap() && !isInsideUnsupportedContainer();
++    return sandboxWorks;
  #else
      return false;
  #endif

@@ -10,13 +10,39 @@ dotnet add package Fuju.WebView.WPE
 ```
 
 The package holds files only: the engine built from wpewebkit.org's release with one patch (it finds its helper
-processes relative to itself, and runs without the bubblewrap sandbox, with a warning, where `bwrap` or
-`xdg-dbus-proxy` is missing), its helper processes, the Web Inspector's resources, and the libraries whose sonames
+processes relative to itself, and runs without the bubblewrap sandbox, with a warning, where there can be none: see
+[The sandbox](#the-sandbox)), its helper processes, the Web Inspector's resources, and the libraries whose sonames
 differ between distributions (ICU, libxml2, libxslt, libjpeg, hyphen, harfbuzz-icu). It copies the runtime of the
 application's runtime identifier (`linux-x64`, `linux-arm64`) to the output and publish directories; for any other
 identifier it does nothing. `THIRD-PARTY-NOTICES`, with the licences of all of this, goes into the application's `wpe/`
-too, so that shipping the application ships them. The runtime needs glibc 2.38 or later and the system libraries `wpe/<rid>/manifest.txt`
-lists, which every GNOME or KDE desktop installs.
+too, so that shipping the application ships them. The runtime needs glibc 2.38 or later, the system libraries
+`wpe/<rid>/manifest.txt` lists, and `libGLESv2.so.2`, which it opens as it runs; every GNOME or KDE desktop installs
+them.
+
+## The sandbox
+
+WebKit runs the process that handles web content in a sandbox:
+
+- **Outside a container**, `bwrap` (bubblewrap) makes it, with `xdg-dbus-proxy`. Where either is missing, or the system
+  refuses `bwrap` the user namespace it needs, web content runs without a sandbox, and a warning on the standard error
+  says why.
+- **In a Flatpak**, Flatpak makes it (`flatpak-spawn --sandbox`). The application needs no permission for it.
+
+Ubuntu 24.04 and later refuse user namespaces to programs without an AppArmor profile that allows them
+(`kernel.apparmor_restrict_unprivileged_userns`), and ship none for `bwrap`. To keep the sandbox there, an application's
+`.deb` or installer brings a profile for its own executable, which the `bwrap` it starts inherits, as browsers do:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile myapp /opt/myapp/MyApp flags=(unconfined) {
+  userns,
+}
+```
+
+It goes to `/etc/apparmor.d/myapp`, and `apparmor_parser -r /etc/apparmor.d/myapp` loads it at once. It confines
+nothing: it only lets that executable, at that path, make user namespaces.
 
 ## Building
 

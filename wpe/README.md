@@ -16,8 +16,10 @@ checkout instead copies the runtime from `wpe/out/` to its output and publish di
   `THIRD-PARTY-NOTICES` to a release. The Release workflow runs both.
 - `patches/0001-relocatable-runtime.patch`: release builds only look under their configured prefix. The patch finds
   the helper processes relative to `libWPEWebKit-2.0.so.1` (`dladdr`), mounts that directory into the bubblewrap
-  sandbox, and runs without the sandbox, with a warning, where `bwrap` or `xdg-dbus-proxy` is missing. The injected
-  bundle and inspector resources need no patch: Fuju.WebView sets `WEBKIT_INJECTED_BUNDLE_PATH` and
+  sandbox, and runs without the sandbox, with a warning, where `bwrap` or `xdg-dbus-proxy` is missing or `bwrap`,
+  tried once, cannot make one (Ubuntu's AppArmor refuses it user namespaces); WebKit itself would abort the
+  application there. In a Flatpak WebKit's own way is kept: `flatpak-spawn --sandbox`. The injected bundle and
+  inspector resources need no patch: Fuju.WebView sets `WEBKIT_INJECTED_BUNDLE_PATH` and
   `WEBKIT_INSPECTOR_RESOURCES_PATH`.
 - `build.sh`: download, verify, patch, configure (unused features off), build, install to a staging prefix.
   `WPE_JOBS` limits parallelism (2–3 GB of memory per job); the build host needs the `-dev` packages of the libraries
